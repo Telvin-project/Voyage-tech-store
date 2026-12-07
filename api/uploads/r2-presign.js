@@ -1,7 +1,7 @@
 const { randomUUID } = require('crypto');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
-const { requireUser, requireAdmin, send } = require('../../lib/firebaseAdmin');
+const { requireAdminIdToken, send } = require('../../lib/firebaseClientRest');
 
 function required(name) {
   const value = String(process.env[name] || '').trim();
@@ -12,8 +12,7 @@ function required(name) {
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
   try {
-    const { user } = await requireUser(req);
-    requireAdmin(user);
+    await requireAdminIdToken(req);
 
     const body = req.body || {};
     const fileName = String(body.fileName || 'product-image').split(/[\\/]/).pop()
