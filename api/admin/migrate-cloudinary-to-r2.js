@@ -42,13 +42,13 @@ module.exports = async function handler(req, res) {
     const { user } = await requireUser(req);
     requireAdmin(user);
     const body = req.body || {};
-    const limit = Math.max(1, Math.min(8, Math.floor(Number(body.limit) || 5)));
+    const limit = Math.max(1, Math.min(1, Math.floor(Number(body.limit) || 1)));
     const cursor = String(body.cursor || '');
     const { db } = getAdminServices();
     const bucket = env('R2_BUCKET_NAME');
     const client = makeClient();
     let query = db.collection('products').orderBy('__name__').limit(limit);
-    if (cursor) query = query.startAfter(db.collection('products').doc(cursor));
+    if (cursor) { const cursorDoc = await db.collection('products').doc(cursor).get(); if (cursorDoc.exists) query = query.startAfter(cursorDoc); }
     const snapshot = await query.get();
     const results = [];
     let migrated = 0, skipped = 0, failed = 0;
