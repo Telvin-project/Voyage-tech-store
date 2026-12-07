@@ -22,7 +22,7 @@ module.exports = async function handler(req, res) {
     const size = Number(body.size || 0);
     const productId = String(body.productId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
     if (!productId) return send(res, 400, { error: 'A valid product ID is required.' });
-    if (!/^image\\/(jpeg|png|webp|gif|avif)$/.test(contentType)) {
+    if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(contentType)) {
       return send(res, 400, { error: 'Only JPG, PNG, WEBP, GIF, or AVIF images are allowed.' });
     }
     if (!Number.isFinite(size) || size <= 0 || size > 8 * 1024 * 1024) {
@@ -33,7 +33,7 @@ module.exports = async function handler(req, res) {
     const bucket = required('R2_BUCKET_NAME');
     const accessKeyId = required('R2_ACCESS_KEY_ID');
     const secretAccessKey = required('R2_SECRET_ACCESS_KEY');
-    const publicBaseUrl = required('R2_PUBLIC_BASE_URL').replace(/\\/+$/, '');
+    const publicBaseUrl = required('R2_PUBLIC_BASE_URL').replace(/\/+$/, '');
     const key = 'product-images/' + productId + '/' + randomUUID() + '-' + fileName;
 
     const client = new S3Client({
