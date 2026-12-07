@@ -1,0 +1,28 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email in [
+          'Voyagestyles@gmail.com',
+          'voyagestyles@gmail.com'
+        ];
+    }
+
+    // Product photos are publicly readable by the storefront.
+    // Only the Voyage Tech administrator can upload, replace, or remove them.
+    match /product-images/{adminUid}/{productId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.auth.uid == adminUid
+        && request.resource.size <= 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isAdmin() && request.auth.uid == adminUid;
+    }
+
+    // Deny all other storage paths by default.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
