@@ -70,7 +70,15 @@ async function transferImage(client, bucket, productId, sourceUrl) {
   if (Number(head.ContentLength || 0) !== bytes.length) {
     throw new Error('R2 upload verification failed: object size does not match.');
   }
-  return publicUrl(key);
+  const url = publicUrl(key);
+  const publicCheck = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(12000) });
+  const publicType = String(publicCheck.headers.get('content-type') || '').split(';')[0].toLowerCase();
+  if (!publicCheck.ok || !publicType.startsWith('image/')) {
+    try { await publicCheck.body?.cancel(); } catch {}
+    throw new Error('R2 object uploaded, but its public URL is not readable (HTTP ' + publicCheck.status + '). Enable public access for the bucket or attach a public custom domain before migration.');
+  }
+  try { await publicCheck.body?.cancel(); } catch {}
+  return url;
 }
 
 function productIdFromDocumentName(name) {
@@ -121,20 +129,21 @@ module.exports = async function handler(req, res) {
 
     // Keep the image fields in their original positions and update only this product document.
     const patchFields = {};
+    const finalImageValues = originalImageValues.map(value => {
+      const source = firestoreString(value);
+      return source && replacements.has(source)
+        ? { stringValue: replacements.get(source) }
+        : value;
+    });
     if (originalImg && replacements.has(originalImg)) {
       patchFields.img = { stringValue: replacements.get(originalImg) };
+    } else if (!originalImg && finalImageValues.length) {
+      // The storefront's product cards use img; backfill it from the first gallery image.
+      const firstGalleryImage = firestoreString(finalImageValues.find(value => firestoreString(value)));
+      if (firstGalleryImage) patchFields.img = { stringValue: firstGalleryImage };
     }
     if (originalImageValues.length && replacements.size) {
-      patchFields.images = {
-        arrayValue: {
-          values: originalImageValues.map(value => {
-            const source = firestoreString(value);
-            return source && replacements.has(source)
-              ? { stringValue: replacements.get(source) }
-              : value;
-          })
-        }
-      };
+      patchFields.images = { arrayValue: { values: finalImageValues } };
     }
 
     if (Object.keys(patchFields).length) {
