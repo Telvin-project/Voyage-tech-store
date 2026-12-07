@@ -1,90 +1,171 @@
-const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
-const { requireUser, requireAdmin, getAdminServices, send } = require('../../lib/firebaseAdmin');
+const { randomUUID } = require('crypto');
+const { S3Client, PutObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
+const {
+  requireAdminIdToken, firestoreRequest, firestoreString, send
+} = require('../../lib/firebaseClientRest');
 
 function env(name) {
   const value = String(process.env[name] || '').trim();
   if (!value) throw new Error(name + ' is not configured in Vercel.');
   return value;
 }
+
 function isCloudinaryUrl(value) {
-  try { const u = new URL(value); return u.hostname === 'res.cloudinary.com'; }
-  catch { return false; }
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com';
+  } catch {
+    return false;
+  }
 }
+
 function makeClient() {
   const accountId = env('R2_ACCOUNT_ID');
   return new S3Client({
     region: 'auto',
     endpoint: 'https://' + accountId + '.r2.cloudflarestorage.com',
-    credentials: { accessKeyId: env('R2_ACCESS_KEY_ID'), secretAccessKey: env('R2_SECRET_ACCESS_KEY') }
+    credentials: {
+      accessKeyId: env('R2_ACCESS_KEY_ID'),
+      secretAccessKey: env('R2_SECRET_ACCESS_KEY')
+    }
   });
 }
+
 function publicUrl(key) {
-  return env('R2_PUBLIC_BASE_URL').replace(/\/+$/, '') + '/' + key.split('/').map(encodeURIComponent).join('/');
+  return env('R2_PUBLIC_BASE_URL').replace(/\/+$/, '') + '/' +
+    key.split('/').map(encodeURIComponent).join('/');
 }
+
 async function transferImage(client, bucket, productId, sourceUrl) {
-  const response = await fetch(sourceUrl, { redirect: 'follow', signal: AbortSignal.timeout(25000) });
-  if (!response.ok) throw new Error('Cloudinary returned HTTP ' + response.status);
+  const response = await fetch(sourceUrl, {
+    redirect: 'follow',
+    signal: AbortSignal.timeout(25000)
+  });
+  if (!response.ok) throw new Error('Cloudinary returned HTTP ' + response.status + '.');
   const type = String(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
-  if (!type.startsWith('image/')) throw new Error('Source URL did not return an image (content-type: ' + type + ')');
+  if (!type.startsWith('image/')) {
+    throw new Error('Source URL did not return an image (content-type: ' + type + ').');
+  }
   const declared = Number(response.headers.get('content-length') || 0);
   if (declared > 12 * 1024 * 1024) throw new Error('Image exceeds the 12 MB migration safety limit.');
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw new Error('Image is empty or exceeds the 12 MB migration safety limit.');
-  const ext = type === 'image/jpeg' ? 'jpg' : type.split('/')[1].replace(/[^a-z0-9]/g, '') || 'img';
-  const key = 'product-images/' + productId + '/' + require('crypto').randomUUID() + '.' + ext;
-  await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentType: type, CacheControl: 'public, max-age=31536000, immutable' }));
+  if (!bytes.length || bytes.length > 12 * 1024 * 1024) {
+    throw new Error('Image is empty or exceeds the 12 MB migration safety limit.');
+  }
+
+  const extension = type === 'image/jpeg'
+    ? 'jpg'
+    : (type.split('/')[1].replace(/[^a-z0-9]/g, '') || 'img');
+  const key = 'product-images/' + productId + '/' + randomUUID() + '.' + extension;
+  await client.send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    Body: bytes,
+    ContentType: type,
+    CacheControl: 'public, max-age=31536000, immutable'
+  }));
+
+  // Confirm the exact object exists before its URL is written to this product.
+  const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+  if (Number(head.ContentLength || 0) !== bytes.length) {
+    throw new Error('R2 upload verification failed: object size does not match.');
+  }
   return publicUrl(key);
+}
+
+function productIdFromDocumentName(name) {
+  return String(name || '').split('/').pop();
 }
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
   try {
-    const { user } = await requireUser(req);
-    requireAdmin(user);
+    const { token } = await requireAdminIdToken(req);
     const body = req.body || {};
-    const limit = Math.max(1, Math.min(1, Math.floor(Number(body.limit) || 1)));
-    const cursor = String(body.cursor || '');
-    const { db } = getAdminServices();
+    const pageToken = String(body.cursor || '');
     const bucket = env('R2_BUCKET_NAME');
     const client = makeClient();
-    let query = db.collection('products').orderBy('__name__').limit(limit);
-    if (cursor) { const cursorDoc = await db.collection('products').doc(cursor).get(); if (cursorDoc.exists) query = query.startAfter(cursorDoc); }
-    const snapshot = await query.get();
-    const results = [];
-    let migrated = 0, skipped = 0, failed = 0;
 
-    for (const document of snapshot.docs) {
-      const product = document.data();
-      const originalImages = Array.isArray(product.images) ? product.images : [];
-      const candidates = [...new Set([product.img, ...originalImages].filter(isCloudinaryUrl))];
-      const replacements = new Map();
-      for (const sourceUrl of candidates) {
-        try {
-          const targetUrl = await transferImage(client, bucket, document.id, sourceUrl);
-          replacements.set(sourceUrl, targetUrl);
-          migrated++;
-        } catch (error) {
-          failed++;
-          results.push({ productId: document.id, sourceUrl, status: 'failed', reason: error.message });
-        }
-      }
-      if (replacements.size) {
-        const patch = {};
-        if (typeof product.img === 'string' && replacements.has(product.img)) patch.img = replacements.get(product.img);
-        if (Array.isArray(product.images)) patch.images = product.images.map(url => replacements.get(url) || url);
-        await document.ref.update(patch);
-      }
-      const productMigrated = replacements.size;
-      const productSkipped = [product.img, ...originalImages].filter(url => typeof url === 'string' && url && !isCloudinaryUrl(url)).length;
-      skipped += productSkipped;
-      results.push({ productId: document.id, name: String(product.name || ''), status: failed && !productMigrated ? 'needs-attention' : 'processed', migrated: productMigrated, skipped: productSkipped });
+    const params = new URLSearchParams({ pageSize: '1', orderBy: 'name' });
+    if (pageToken) params.set('pageToken', pageToken);
+    const listing = await firestoreRequest('products?' + params.toString(), token);
+    const documents = Array.isArray(listing.documents) ? listing.documents : [];
+    if (!documents.length) {
+      return send(res, 200, {
+        ok: true, processedProducts: 0, migratedImages: 0,
+        skippedImages: 0, failedImages: 0, nextCursor: null, done: true, results: []
+      });
     }
-    const last = snapshot.docs[snapshot.docs.length - 1];
+
+    const document = documents[0];
+    const productId = productIdFromDocumentName(document.name);
+    const fields = document.fields || {};
+    const productName = firestoreString(fields.name);
+    const originalImg = firestoreString(fields.img);
+    const originalImageValues = Array.isArray(fields.images?.arrayValue?.values)
+      ? fields.images.arrayValue.values
+      : [];
+    const originalImages = originalImageValues.map(firestoreString);
+    const sourceUrls = [...new Set([originalImg, ...originalImages].filter(isCloudinaryUrl))];
+    const replacements = new Map();
+    const failures = [];
+
+    for (const sourceUrl of sourceUrls) {
+      try {
+        const targetUrl = await transferImage(client, bucket, productId, sourceUrl);
+        replacements.set(sourceUrl, targetUrl);
+      } catch (error) {
+        failures.push({ sourceUrl, reason: error.message || 'Image transfer failed.' });
+      }
+    }
+
+    // Keep the image fields in their original positions and update only this product document.
+    const patchFields = {};
+    if (originalImg && replacements.has(originalImg)) {
+      patchFields.img = { stringValue: replacements.get(originalImg) };
+    }
+    if (originalImageValues.length && replacements.size) {
+      patchFields.images = {
+        arrayValue: {
+          values: originalImageValues.map(value => {
+            const source = firestoreString(value);
+            return source && replacements.has(source)
+              ? { stringValue: replacements.get(source) }
+              : value;
+          })
+        }
+      };
+    }
+
+    if (Object.keys(patchFields).length) {
+      const patchParams = new URLSearchParams();
+      Object.keys(patchFields).forEach(field => patchParams.append('updateMask.fieldPaths', field));
+      await firestoreRequest(
+        'products/' + encodeURIComponent(productId) + '?' + patchParams.toString(),
+        token,
+        { method: 'PATCH', body: JSON.stringify({ fields: patchFields }) }
+      );
+    }
+
+    const skipped = [originalImg, ...originalImages]
+      .filter(value => typeof value === 'string' && value && !isCloudinaryUrl(value)).length;
+    const nextCursor = listing.nextPageToken || null;
     return send(res, 200, {
-      ok: true, processedProducts: snapshot.size, migratedImages: migrated, skippedImages: skipped, failedImages: failed,
-      nextCursor: snapshot.size === limit ? last.id : null,
-      done: snapshot.size < limit,
-      results
+      ok: true,
+      processedProducts: 1,
+      migratedImages: replacements.size,
+      skippedImages: skipped,
+      failedImages: failures.length,
+      nextCursor,
+      done: !nextCursor,
+      results: [{
+        productId,
+        name: productName,
+        status: failures.length ? 'needs-attention' : 'processed',
+        migrated: replacements.size,
+        skipped,
+        failures
+      }]
     });
   } catch (error) {
     console.error('Cloudinary to R2 migration failed:', error);
