@@ -10,10 +10,28 @@ function env(name) {
   return value;
 }
 
-function isCloudinaryUrl(value) {
+function isAlreadyR2Url(value) {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com';
+    return url.protocol === 'https:' &&
+      (url.hostname.endsWith('.r2.dev') ||
+       url.hostname.endsWith('.r2.cloudflarestorage.com'));
+  } catch {
+    return false;
+  }
+}
+
+// Product images may be hosted on Firebase Storage, Cloudinary, supplier CDNs,
+// or another public HTTPS image host. Do not restrict migration to Cloudinary.
+function isMigratableImageUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') ||
+        host.endsWith('.local') || host.endsWith('.internal')) return false;
+    if (isAlreadyR2Url(value)) return false;
+    return true;
   } catch {
     return false;
   }
@@ -114,7 +132,7 @@ module.exports = async function handler(req, res) {
       ? fields.images.arrayValue.values
       : [];
     const originalImages = originalImageValues.map(firestoreString);
-    const sourceUrls = [...new Set([originalImg, ...originalImages].filter(isCloudinaryUrl))];
+    const sourceUrls = [...new Set([originalImg, ...originalImages].filter(isMigratableImageUrl))];
     const replacements = new Map();
     const failures = [];
 
@@ -157,7 +175,7 @@ module.exports = async function handler(req, res) {
     }
 
     const skipped = [originalImg, ...originalImages]
-      .filter(value => typeof value === 'string' && value && !isCloudinaryUrl(value)).length;
+      .filter(value => typeof value === 'string' && value && isAlreadyR2Url(value)).length;
     const nextCursor = listing.nextPageToken || null;
     return send(res, 200, {
       ok: true,
