@@ -53,7 +53,7 @@ module.exports = async function handler(req, res) {
       signal: AbortSignal.timeout(30000),
       headers: { 'User-Agent': 'VoyageTech-R2-Image-Migration/1.0' }
     });
-    if (!response.ok) throw new Error('Source image returned HTTP ' + response.status + '.');
+    if (!response.ok) { const cldError = String(response.headers.get('x-cld-error') || '').slice(0, 500); const finalHost = (() => { try { return new URL(response.url || source.href).hostname; } catch { return source.hostname; } })(); throw new Error('Source image returned HTTP ' + response.status + ' from ' + finalHost + (cldError ? ' — Cloudinary detail: ' + cldError : ' — no X-Cld-Error header was provided.') + ' The original source has not been copied.'); }
     const contentType = String(response.headers.get('content-type') || '').split(';')[0].toLowerCase();
     if (!/^image\/(jpeg|png|webp|gif|avif|bmp|tiff)$/.test(contentType)) {
       try { await response.body?.cancel(); } catch {}
