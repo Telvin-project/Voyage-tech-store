@@ -19,7 +19,7 @@ function makeClient() {
   });
 }
 function publicUrl(key) {
-  return env('R2_PUBLIC_BASE_URL').replace(/\\/+$/, '') + '/' + key.split('/').map(encodeURIComponent).join('/');
+  return env('R2_PUBLIC_BASE_URL').replace(/\/+$/, '') + '/' + key.split('/').map(encodeURIComponent).join('/');
 }
 async function transferImage(client, bucket, productId, sourceUrl) {
   const response = await fetch(sourceUrl, { redirect: 'follow', signal: AbortSignal.timeout(25000) });
