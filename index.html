@@ -744,7 +744,7 @@ async function uploadProof(file,uid,orderId,label){
  try{
   response=await fetch('/api/uploads/customer-proof-presign',{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-   body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size,fileData,firebaseApiKey:firebaseConfig.apiKey})
+   body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size,fileData})
   });
  }catch(error){throw new Error('Could not reach the Voyage Tech secure receipt-upload service. Check your connection and retry.')}
  const result=await response.json().catch(()=>({}));
