@@ -14,11 +14,11 @@ module.exports = async function handler(req, res) {
   try {
     const { user } = await requireUser(req);
     const body = req.body || {};
-    const fileName = String(body.fileName || 'payment-receipt').split(/[\\/]/).pop()
+    const fileName = String(body.fileName || 'payment-receipt').split(/[\/]/).pop()
       .replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'payment-receipt';
     const contentType = String(body.contentType || '').toLowerCase();
     const size = Number(body.size || 0);
-    if (!/^image\\/(jpeg|png|webp|gif)$/.test(contentType) && contentType !== 'application/pdf') {
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(contentType) && contentType !== 'application/pdf') {
       return send(res, 400, { error: 'Upload a JPG, PNG, WEBP, GIF or PDF receipt.' });
     }
     if (!Number.isFinite(size) || size <= 0 || size > 10 * 1024 * 1024) {
@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
     const bucket = required('R2_BUCKET_NAME');
     const accessKeyId = required('R2_ACCESS_KEY_ID');
     const secretAccessKey = required('R2_SECRET_ACCESS_KEY');
-    const publicBaseUrl = required('R2_PUBLIC_BASE_URL').replace(/\\/+$/, '');
+    const publicBaseUrl = required('R2_PUBLIC_BASE_URL').replace(/\/+$/, '');
     const ext = contentType === 'application/pdf' ? 'pdf' : (contentType.split('/')[1] || 'jpg');
     const key = 'customer-payment-proofs/' + user.uid + '/' + randomUUID() + '.' + ext;
     const client = new S3Client({
