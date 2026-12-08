@@ -28,7 +28,8 @@ module.exports = async function handler(req, res) {
     }
 
     // The customer callback is public, but only a matching server-created payment intent can be fulfilled.
-    // The Paystack callback may arrive after the customer session expires; use the existing server-side Firebase Admin configuration.\n    const { db, FieldValue } = getAdminServices();
+    // The Paystack callback may arrive after the customer session expires; use the existing server-side Firebase Admin configuration.
+    const { db, FieldValue } = getAdminServices();
     const intentRef = db.collection('paymentIntents').doc(reference);
     const intentSnap = await intentRef.get();
     if (!intentSnap.exists) return send(res, 404, { ok: false, verified: false, error: 'No matching Voyage Tech payment was found.' });
