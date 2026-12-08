@@ -42,7 +42,7 @@ async function handler(req, res) {
     const publicBaseUrl = required('R2_PUBLIC_BASE_URL').replace(/\/+$/, '');
     const originalName = String(body.fileName || 'payment-receipt').split('/').pop().split(String.fromCharCode(92)).pop();
     const ext = contentType === 'application/pdf' ? 'pdf' : contentType.split('/')[1];
-    const key = 'customer-payment-proofs/' + user.localId + '/' + randomUUID() + '.' + ext;
+    const key = 'product-images/payment-proofs/' + user.localId + '/' + randomUUID() + '.' + ext;
     const client = new S3Client({
       region: 'auto',
       endpoint: 'https://' + accountId + '.r2.cloudflarestorage.com',
@@ -55,8 +55,18 @@ async function handler(req, res) {
     const publicUrl = publicBaseUrl + '/' + key.split('/').map(encodeURIComponent).join('/');
     return send(res, 200, { ok: true, publicUrl, key });
   } catch (error) {
-    console.error('Customer receipt upload failed:', error);
-    return send(res, 500, { error: error.message || 'Could not upload the receipt to Cloudflare R2.' });
+    const code = String(error.Code || error.code || error.name || '');
+    const status = Number(error.$metadata && error.$metadata.httpStatusCode || error.statusCode || 0);
+    console.error('Customer receipt upload failed:', {
+      name: error.name, code, status, message: error.message,
+      requestId: error.$metadata && error.$metadata.requestId,
+      bucketConfigured: Boolean(process.env.R2_BUCKET_NAME),
+      accountConfigured: Boolean(process.env.R2_ACCOUNT_ID)
+    });
+    if (code === 'AccessDenied' || status === 403 || /access denied/i.test(String(error.message || ''))) {
+      return send(res, 403, { error: 'Cloudflare R2 denied the receipt write. The R2 API token must have Object Read & Write permission for this bucket and must allow the product-images/ path. Check that R2_BUCKET_NAME matches the bucket used by product uploads.' });
+    }
+    return send(res, status >= 400 && status < 600 ? status : 500, { error: error.message || 'Could not upload the receipt to Cloudflare R2.' });
   }
 }
 
