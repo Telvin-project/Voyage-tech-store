@@ -6,9 +6,7 @@ function send(res, status, body) {
   return res.status(status).json(body);
 }
 
-module.exports.config = { api: { bodyParser: { sizeLimit: '5mb' } } };
-
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
   try {
     const header = String(req.headers.authorization || '');
@@ -60,4 +58,7 @@ module.exports = async function handler(req, res) {
     console.error('Customer receipt upload failed:', error);
     return send(res, 500, { error: error.message || 'Could not upload the receipt to Cloudflare R2.' });
   }
-};
+}
+
+handler.config = { api: { bodyParser: { sizeLimit: '5mb' } } };
+module.exports = handler;
