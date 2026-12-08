@@ -1,4 +1,4 @@
-const { requireUser, send, createCommission } = require('../../lib/firebaseAdmin');
+const { getAdminServices, send, createCommission } = require('../../lib/firebaseAdmin');
 
 const clean = value => String(value || '').trim();
 module.exports = async function handler(req, res) {
@@ -28,14 +28,7 @@ module.exports = async function handler(req, res) {
     }
 
     // The customer callback is public, but only a matching server-created payment intent can be fulfilled.
-    const { db, FieldValue } = await requireUser({
-      headers: { authorization: 'Bearer ' + clean(req.headers.authorization) }
-    }).catch(() => {
-      // Payment callbacks may return after the customer's auth session expires.
-      // The Firebase Admin services are initialized through the existing order API configuration.
-      const { getAdminServices } = require('../../lib/firebaseAdmin');
-      return getAdminServices().then(services => ({ user: null, ...services }));
-    });
+    // The Paystack callback may arrive after the customer session expires; use the existing server-side Firebase Admin configuration.\n    const { db, FieldValue } = getAdminServices();
     const intentRef = db.collection('paymentIntents').doc(reference);
     const intentSnap = await intentRef.get();
     if (!intentSnap.exists) return send(res, 404, { ok: false, verified: false, error: 'No matching Voyage Tech payment was found.' });
