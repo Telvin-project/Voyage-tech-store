@@ -256,7 +256,7 @@ src="https://www.facebook.com/tr?id=1112835308031816&ev=PageView&noscript=1"
  <button class="wide" id="submitOrder" type="submit">Submit order for review</button>
  <p id="orderSubmitStatus" role="status" aria-live="polite" style="display:none;margin:10px 0 0;font-size:13px;line-height:1.5"></p>
  </form>
- </div><div class="success" id="successView"><div class="bigcheck">✓</div><h3>Review order captured</h3><p id="successText"></p><button class="wide" onclick="finishOrder()">Back to shopping</button></div>
+ </div><div class="success" id="successView"><div class="bigcheck">✓</div><h3>Payment confirmed</h3><p id="successText"></p><button class="wide" onclick="finishOrder()">Back to shopping</button></div>
  </div></div>
 <div class="modal" id="productModal"><div class="modalbox product-detail-box"><div class="modalhead"><h2>Product details</h2><button class="close" onclick="closeProduct()">✕</button></div><div id="productDetail"></div></div></div><div class="toast" id="toast"></div>
 <script>
@@ -760,7 +760,7 @@ document.getElementById('orderForm')?.addEventListener('submit',async e=>{
  const submitButton=document.getElementById('submitOrder');
  const submitStatus=document.getElementById('orderSubmitStatus');
  const setSubmitStatus=(message,isError=false)=>{if(submitStatus){submitStatus.textContent=message;submitStatus.style.display=message?'block':'none';submitStatus.style.color=isError?'#b42318':'#475467'}};
- const resetSubmitButton=()=>{if(submitButton){submitButton.disabled=false;submitButton.textContent='Submit review order';submitButton.removeAttribute('aria-busy')}};
+ const resetSubmitButton=()=>{if(submitButton){submitButton.disabled=false;submitButton.textContent=selectedMethod==='klump'?'Continue to Klump checkout':selectedMethod==='save'?'Pay 30% deposit with Paystack':'Pay with Paystack';submitButton.removeAttribute('aria-busy')}};
  setSubmitStatus('Checking your order details…');
  try{
 
