@@ -72,7 +72,18 @@ service cloud.firestore {
     // Customers can submit and view only their own orders.
     // Admin can view and update all orders from the admin dashboard.
     match /orders/{orderId} {
-      allow create: if isAdmin();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.reference is string
+        && request.resource.data.reference.size() >= 6
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.total is number
+        && request.resource.data.total > 0
+        && request.resource.data.proofUrl is string
+        && request.resource.data.proofUrl.size() > 0
+        && request.resource.data.status == 'Awaiting payment verification'
+        && request.resource.data.paymentStatus == 'Awaiting verification';
       allow get, list: if isAdmin()
         || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
