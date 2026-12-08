@@ -739,17 +739,14 @@ async function uploadProof(file,uid,orderId,label){
  const token=await user.getIdToken();
  let response;
  try{
-  response=await fetch('/api/uploads/customer-proof-presign',{
-   method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-   body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size})
+  response=await fetch('/api/uploads/customer-proof-upload',{
+   method:'PUT',
+   headers:{'Authorization':'Bearer '+token,'Content-Type':file.type,'X-File-Name':encodeURIComponent(file.name)},
+   body:file
   });
- }catch(error){throw new Error('Could not reach Voyage Tech secure receipt upload service. Check your connection and retry.')}
+ }catch(error){throw new Error('Could not reach Voyage Tech receipt upload service. Check your connection and retry.');}
  const data=await response.json().catch(()=>({}));
- if(!response.ok||!data.uploadUrl||!data.publicUrl)throw new Error(data.error||'Could not prepare the Cloudflare R2 receipt upload.');
- let uploaded;
- try{uploaded=await fetch(data.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type},body:file});}
- catch(error){throw new Error('Cloudflare R2 upload connection failed. Please retry.')}
- if(!uploaded.ok)throw new Error('Cloudflare R2 rejected the receipt upload (HTTP '+uploaded.status+').');
+ if(!response.ok||!data.ok||!data.publicUrl)throw new Error(data.error||'Could not upload the receipt to Cloudflare R2.');
  return data.publicUrl;
 }
 document.getElementById('orderForm')?.addEventListener('submit',async e=>{
