@@ -542,7 +542,7 @@ if(incomingAffiliateCode&&/^[A-Z0-9-]{4,32}$/i.test(incomingAffiliateCode)){try{
 window.voyageCreateOrder=async(order)=>{
  const user=auth.currentUser;
  if(!user)throw new Error('Your sign-in session has expired. Please sign in again.');
- const reference=String(order.reference||'').trim().replace(/\\s+/g,'').toUpperCase();
+ const reference=String(order.reference||'').trim().replaceAll(' ','').toUpperCase();
  if(!reference||!Array.isArray(order.items)||!order.items.length)throw new Error('Order reference and items are required.');
  const orderPayload={...order,reference,uid:user.uid,createdAt:serverTimestamp(),stockDeductions:[],stockDeducted:false,stockRestored:false};
  delete orderPayload.id;
