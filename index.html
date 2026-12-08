@@ -732,24 +732,25 @@ document.addEventListener('submit',async e=>{
 },true);
 async function uploadProof(file,uid,orderId,label){
  if(!file)throw new Error('Please select your payment receipt.');
- if(file.size>3*1024*1024)throw new Error('Please choose a receipt smaller than 3 MB so it can be uploaded reliably.');
+ if(file.size>3*1024*1024)throw new Error('Please choose a receipt smaller than 3 MB.');
  if(!['image/jpeg','image/png','image/webp','image/gif','application/pdf'].includes(file.type))throw new Error('Please upload a JPG, PNG, WEBP, GIF or PDF receipt.');
  const user=auth.currentUser;
  if(!user||user.uid!==uid)throw new Error('Your sign-in session has expired. Please sign in again.');
- const buffer=await file.arrayBuffer(),bytes=new Uint8Array(buffer);
- let binary='';
- for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
- const fileData=btoa(binary),token=await user.getIdToken();
+ const token=await user.getIdToken();
  let response;
  try{
   response=await fetch('/api/uploads/customer-proof-presign',{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
-   body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size,fileData})
+   body:JSON.stringify({fileName:file.name,contentType:file.type,size:file.size})
   });
- }catch(error){throw new Error('Could not reach the Voyage Tech secure receipt-upload service. Check your connection and retry.')}
- const result=await response.json().catch(()=>({}));
- if(!response.ok||!result.ok||!result.publicUrl)throw new Error(result.error||'Cloudflare R2 could not save your receipt. Please retry.');
- return result.publicUrl;
+ }catch(error){throw new Error('Could not reach Voyage Tech secure receipt upload service. Check your connection and retry.')}
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.uploadUrl||!data.publicUrl)throw new Error(data.error||'Could not prepare the Cloudflare R2 receipt upload.');
+ let uploaded;
+ try{uploaded=await fetch(data.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type},body:file});}
+ catch(error){throw new Error('Cloudflare R2 upload connection failed. Please retry.')}
+ if(!uploaded.ok)throw new Error('Cloudflare R2 rejected the receipt upload (HTTP '+uploaded.status+').');
+ return data.publicUrl;
 }
 document.getElementById('orderForm')?.addEventListener('submit',async e=>{
  e.preventDefault();e.stopImmediatePropagation();
