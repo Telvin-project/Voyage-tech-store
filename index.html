@@ -733,7 +733,7 @@ document.addEventListener('submit',async e=>{
 async function uploadProof(file,uid,orderId,label){
  if(!file)throw new Error('Please select your payment receipt.');
  if(file.size>3*1024*1024)throw new Error('Please choose a receipt smaller than 3 MB so it can be uploaded reliably.');
- if(!/^image\\/(jpeg|png|webp|gif)$/.test(file.type)&&file.type!=='application/pdf')throw new Error('Please upload a JPG, PNG, WEBP, GIF or PDF receipt.');
+ if(!['image/jpeg','image/png','image/webp','image/gif','application/pdf'].includes(file.type))throw new Error('Please upload a JPG, PNG, WEBP, GIF or PDF receipt.');
  const user=auth.currentUser;
  if(!user||user.uid!==uid)throw new Error('Your sign-in session has expired. Please sign in again.');
  const buffer=await file.arrayBuffer(),bytes=new Uint8Array(buffer);
