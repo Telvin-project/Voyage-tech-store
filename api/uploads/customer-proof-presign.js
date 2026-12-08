@@ -1,5 +1,6 @@
 const { randomUUID } = require('crypto');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const FIREBASE_WEB_API_KEY = 'AIzaSyCx62LqwvuS6otNEqxSHyla01H8m2UQ9ns';
 
 function send(res, status, body) {
   res.setHeader('Cache-Control', 'no-store');
@@ -11,11 +12,10 @@ async function handler(req, res) {
   try {
     const header = String(req.headers.authorization || '');
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-    const apiKey = String(req.body && req.body.firebaseApiKey || '').trim();
-    if (!token || !apiKey) return send(res, 401, { error: 'Sign in is required to upload a receipt.' });
+    if (!token) return send(res, 401, { error: 'Sign in is required to upload a receipt.' });
 
-    const identity = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(apiKey), {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token })
+    const identity = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(FIREBASE_WEB_API_KEY), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(12000)
     });
     const identityData = await identity.json().catch(() => ({}));
     const user = identityData.users && identityData.users[0];
