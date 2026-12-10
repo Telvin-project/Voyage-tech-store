@@ -11,7 +11,7 @@ function required(name) {
 function makeClient() {
   return new S3Client({
     region: 'auto',
-    endpoint: 'https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com',
+    endpoint: String(process.env.R2_ENDPOINT || ('https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com')).trim().replace(/\\/+$/, ''),
     credentials: {
       accessKeyId: required('R2_ACCESS_KEY_ID'),
       secretAccessKey: required('R2_SECRET_ACCESS_KEY')
@@ -23,7 +23,8 @@ function cleanFileName(value) {
     .replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'product-image';
 }
 function publicUrl(key) {
-  let base = required('R2_PUBLIC_BASE_URL');
+  let base = String(process.env.R2_PUBLIC_URL || process.env.R2_PUBLIC_BASE_URL || '').trim();
+  if (!base) throw new Error('R2_PUBLIC_URL (or R2_PUBLIC_BASE_URL) is not configured.');
   while (base.endsWith('/')) base = base.slice(0, -1);
   return base + '/' + key.split('/').map(encodeURIComponent).join('/');
 }
