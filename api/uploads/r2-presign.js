@@ -5,51 +5,83 @@ const { requireAdminIdToken, send } = require('../../lib/firebaseClientRest');
 
 function required(name) {
   const value = String(process.env[name] || '').trim();
-  if (!value) throw new Error(name + ' is not configured in Vercel.');
+  if (!value) throw new Error(name + ' is not configured.');
   return value;
+}
+function makeClient() {
+  return new S3Client({
+    region: 'auto',
+    endpoint: 'https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com',
+    credentials: {
+      accessKeyId: required('R2_ACCESS_KEY_ID'),
+      secretAccessKey: required('R2_SECRET_ACCESS_KEY')
+    }
+  });
+}
+function cleanFileName(value) {
+  return String(value || 'product-image').split(/[\\/]/).pop()
+    .replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'product-image';
+}
+function publicUrl(key) {
+  return required('R2_PUBLIC_BASE_URL').replace(/\\/+$/, '') + '/' +
+    key.split('/').map(encodeURIComponent).join('/');
 }
 
 module.exports = async function handler(req, res) {
-  if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
   try {
-    await requireAdminIdToken(req);
-
-    const body = req.body || {};
-    const fileName = String(body.fileName || 'product-image').split(/[\\/]/).pop()
-      .replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'product-image';
-    const contentType = String(body.contentType || '').toLowerCase();
-    const size = Number(body.size || 0);
-    const productId = String(body.productId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
-    if (!productId) return send(res, 400, { error: 'A valid product ID is required.' });
-    if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(contentType)) {
-      return send(res, 400, { error: 'Only JPG, PNG, WEBP, GIF, or AVIF images are allowed.' });
-    }
-    if (!Number.isFinite(size) || size <= 0 || size > 8 * 1024 * 1024) {
-      return send(res, 400, { error: 'Each image must be 8 MB or smaller.' });
-    }
-
-    const accountId = required('R2_ACCOUNT_ID');
+    const { user } = await requireAdminIdToken(req);
     const bucket = required('R2_BUCKET_NAME');
-    const accessKeyId = required('R2_ACCESS_KEY_ID');
-    const secretAccessKey = required('R2_SECRET_ACCESS_KEY');
-    const publicBaseUrl = required('R2_PUBLIC_BASE_URL').replace(/\/+$/, '');
-    const key = 'product-images/' + productId + '/' + randomUUID() + '-' + fileName;
+    const client = makeClient();
 
-    const client = new S3Client({
-      region: 'auto',
-      endpoint: 'https://' + accountId + '.r2.cloudflarestorage.com',
-      credentials: { accessKeyId, secretAccessKey }
-    });
-    const uploadUrl = await getSignedUrl(client, new PutObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      ContentType: contentType
-    }), { expiresIn: 300 });
+    // Preferred path: server-side streaming upload. This reuses the existing,
+    // already-established API route and avoids browser-to-R2 CORS failures.
+    if (req.method === 'PUT') {
+      const productId = String(req.headers['x-product-id'] || '')
+        .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+      if (!productId) return send(res, 400, { error: 'A valid product ID is required.' });
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (!/^image\\/(jpeg|png|webp|gif|avif)$/.test(contentType)) {
+        return send(res, 400, { error: 'Upload a JPG, PNG, WEBP, AVIF or GIF image.' });
+      }
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of req) {
+        total += chunk.length;
+        if (total > 4 * 1024 * 1024) return send(res, 413, { error: 'Each product image must be 4 MB or smaller.' });
+        chunks.push(chunk);
+      }
+      if (!total) return send(res, 400, { error: 'The selected image is empty.' });
+      const fileName = cleanFileName(req.headers['x-file-name']);
+      const key = 'product-images/' + productId + '/' + randomUUID() + '-' + fileName;
+      await client.send(new PutObjectCommand({
+        Bucket: bucket, Key: key, Body: Buffer.concat(chunks),
+        ContentType: contentType,
+        Metadata: { uploadedby: user.localId || user.email || 'admin', productid: productId }
+      }));
+      return send(res, 200, { ok: true, publicUrl: publicUrl(key), key });
+    }
 
-    const publicUrl = publicBaseUrl + '/' + key.split('/').map(encodeURIComponent).join('/');
-    return send(res, 200, { uploadUrl, publicUrl, key });
+    // Keep the previous presign contract for any existing callers.
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const fileName = cleanFileName(body.fileName);
+      const contentType = String(body.contentType || '').toLowerCase();
+      const size = Number(body.size || 0);
+      const productId = String(body.productId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
+      if (!productId) return send(res, 400, { error: 'A valid product ID is required.' });
+      if (!/^image\\/(jpeg|png|webp|gif|avif)$/.test(contentType)) return send(res, 400, { error: 'Only JPG, PNG, WEBP, GIF, or AVIF images are allowed.' });
+      if (!Number.isFinite(size) || size <= 0 || size > 8 * 1024 * 1024) return send(res, 400, { error: 'Each image must be 8 MB or smaller.' });
+      const key = 'product-images/' + productId + '/' + randomUUID() + '-' + fileName;
+      const uploadUrl = await getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: 300 });
+      return send(res, 200, { uploadUrl, publicUrl: publicUrl(key), key });
+    }
+    return send(res, 405, { error: 'Method not allowed.' });
   } catch (error) {
-    console.error('R2 product upload signing failed:', error);
-    return send(res, error.status || 500, { error: error.message || 'Could not prepare the R2 upload.' });
+    const status = Number(error.status || (error.$metadata && error.$metadata.httpStatusCode)) || 500;
+    const code = error.Code || error.code || error.name || 'UPLOAD_ERROR';
+    console.error('Voyage Tech R2 upload failed:', { code, status, message: error.message, requestId: error.$metadata && error.$metadata.requestId });
+    return send(res, status, { error: error.message || 'Cloudflare R2 upload failed.', code });
   }
 };
+
+module.exports.config = { api: { bodyParser: false } };
