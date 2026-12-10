@@ -9,9 +9,11 @@ function required(name) {
   return value;
 }
 function makeClient() {
+  let endpoint = String(process.env.R2_ENDPOINT || ('https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com')).trim();
+  while (endpoint.endsWith('/')) endpoint = endpoint.slice(0, -1);
   return new S3Client({
     region: 'auto',
-    endpoint: String(process.env.R2_ENDPOINT || ('https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com')).trim().replace(/\\/+$/, ''),
+    endpoint,
     credentials: {
       accessKeyId: required('R2_ACCESS_KEY_ID'),
       secretAccessKey: required('R2_SECRET_ACCESS_KEY')
