@@ -23,8 +23,9 @@ function cleanFileName(value) {
     .replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'product-image';
 }
 function publicUrl(key) {
-  return required('R2_PUBLIC_BASE_URL').replace(/\\/+$/, '') + '/' +
-    key.split('/').map(encodeURIComponent).join('/');
+  let base = required('R2_PUBLIC_BASE_URL');
+  while (base.endsWith('/')) base = base.slice(0, -1);
+  return base + '/' + key.split('/').map(encodeURIComponent).join('/');
 }
 
 module.exports = async function handler(req, res) {
@@ -40,7 +41,7 @@ module.exports = async function handler(req, res) {
         .replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
       if (!productId) return send(res, 400, { error: 'A valid product ID is required.' });
       const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-      if (!/^image\\/(jpeg|png|webp|gif|avif)$/.test(contentType)) {
+      if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(contentType)) {
         return send(res, 400, { error: 'Upload a JPG, PNG, WEBP, AVIF or GIF image.' });
       }
       const chunks = [];
@@ -69,7 +70,7 @@ module.exports = async function handler(req, res) {
       const size = Number(body.size || 0);
       const productId = String(body.productId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 100);
       if (!productId) return send(res, 400, { error: 'A valid product ID is required.' });
-      if (!/^image\\/(jpeg|png|webp|gif|avif)$/.test(contentType)) return send(res, 400, { error: 'Only JPG, PNG, WEBP, GIF, or AVIF images are allowed.' });
+      if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(contentType)) return send(res, 400, { error: 'Only JPG, PNG, WEBP, GIF, or AVIF images are allowed.' });
       if (!Number.isFinite(size) || size <= 0 || size > 8 * 1024 * 1024) return send(res, 400, { error: 'Each image must be 8 MB or smaller.' });
       const key = 'product-images/' + productId + '/' + randomUUID() + '-' + fileName;
       const uploadUrl = await getSignedUrl(client, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: 300 });
