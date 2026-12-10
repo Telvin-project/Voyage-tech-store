@@ -9,7 +9,7 @@ function required(name) {
   return value;
 }
 function makeClient() {
-  let endpoint = String(process.env.R2_ENDPOINT || ('https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com')).trim();
+  let endpoint = 'https://' + required('R2_ACCOUNT_ID') + '.r2.cloudflarestorage.com';
   while (endpoint.endsWith('/')) endpoint = endpoint.slice(0, -1);
   return new S3Client({
     region: 'auto',
@@ -60,7 +60,7 @@ module.exports = async function handler(req, res) {
       await client.send(new PutObjectCommand({
         Bucket: bucket, Key: key, Body: Buffer.concat(chunks),
         ContentType: contentType,
-        Metadata: { uploadedby: user.localId || user.email || 'admin', productid: productId }
+        Metadata: { productid: productId }
       }));
       return send(res, 200, { ok: true, publicUrl: publicUrl(key), key });
     }
