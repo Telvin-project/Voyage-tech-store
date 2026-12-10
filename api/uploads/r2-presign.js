@@ -63,7 +63,7 @@ module.exports = async function handler(req, res) {
 
     // Keep the previous presign contract for any existing callers.
     if (req.method === 'POST') {
-      const body = req.body || {};
+      let body = req.body || {}; if (!Object.keys(body).length) { const chunks=[]; for await (const chunk of req) chunks.push(chunk); try { body=JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { body={}; } }
       const fileName = cleanFileName(body.fileName);
       const contentType = String(body.contentType || '').toLowerCase();
       const size = Number(body.size || 0);
